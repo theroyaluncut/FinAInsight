@@ -1,15 +1,14 @@
-"""Claude provider (Anthropic SDK).
+"""OpenAI provider (OpenAI SDK).
 
-- Structured outputs (`output_config.format`) for summaries, metrics and sentiment, so responses are schema-valid JSON.
-- The document is sent as a cached prefix, so the summary and metric calls over the same document share one cache write.
-- Sampling parameters and forced tool choice are not used (not accepted by current models).
+- Structured outputs (`response_format` json_schema, strict mode) for summaries, metrics and sentiment, so responses are schema-valid JSON.
+- Works against any OpenAI Chat Completions-compatible endpoint (api.openai.com, Azure OpenAI, or an internal gateway) via `base_url`.
 """
 from __future__ import annotations
 
 import json
 import logging
 
-import anthropic
+import openai
 
 from app.llm import prompts
 from app.llm.base import (
@@ -24,7 +23,7 @@ from app.llm.base import (
     SummaryOut,
 )
 
-log = logging.getLogger("finainsight.claude")
+log = logging.getLogger("finainsight.openai")
 
 
 def _meta_str(meta: DocMeta) -> str:
@@ -35,48 +34,48 @@ def _meta_str(meta: DocMeta) -> str:
     return ", ".join(parts)
 
 
-class ClaudeProvider(LLMProvider):
-    name = "claude"
+class OpenAIProvider(LLMProvider):
+    name = "openai"
     is_external = True
 
     def __init__(self, api_key: str | None, summary_model: str, chat_model: str, sentiment_model: str, base_url: str | None = None):
-        self.client = anthropic.Anthropic(api_key=api_key or None, base_url=base_url or None, max_retries=3, timeout=120.0)
+        self.client = openai.OpenAI(api_key=api_key or None, base_url=base_url or None, max_retries=3, timeout=120.0)
         self.summary_model = summary_model
         self.chat_model = chat_model
         self.sentiment_model = sentiment_model
 
     # ---- plumbing ---------------------------------------------------------
-    def _json_call(self, *, model: str, doc_text: str | None, task: str, schema: dict, max_tokens: int, effort: str):
-        content: list[dict] = []
-        if doc_text is not None:
-            content.append({"type": "text", "text": f"<document>\n{doc_text}\n</document>", "cache_control": {"type": "ephemeral"}})
-        content.append({"type": "text", "text": task})
+    def _json_call(self, *, model: str, doc_text: str | None, task: str, schema: dict, schema_name: str, max_tokens: int):
+        user_content = f"<document>\n{doc_text}\n</document>\n\n{task}" if doc_text is not None else task
         try:
-            resp = self.client.messages.create(
+            resp = self.client.chat.completions.create(
                 model=model,
                 max_tokens=max_tokens,
-                system=prompts.SYSTEM_PROMPT,
-                output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
-                messages=[{"role": "user", "content": content}],
+                messages=[
+                    {"role": "system", "content": prompts.SYSTEM_PROMPT},
+                    {"role": "user", "content": user_content},
+                ],
+                response_format={"type": "json_schema", "json_schema": {"name": schema_name, "schema": schema, "strict": True}},
             )
-        except anthropic.APIError as exc:
-            raise ProviderError(f"Claude API error: {exc}") from exc
-        if resp.stop_reason == "refusal":
-            raise ProviderRefusal("Claude declined this request")
-        if resp.stop_reason == "max_tokens":
-            raise ProviderError("Claude response was cut off (max_tokens)")
-        text = next((b.text for b in resp.content if b.type == "text"), "")
+        except openai.APIError as exc:
+            raise ProviderError(f"OpenAI API error: {exc}") from exc
+        choice = resp.choices[0]
+        if getattr(choice.message, "refusal", None):
+            raise ProviderRefusal("The model declined this request")
+        if choice.finish_reason == "length":
+            raise ProviderError("The model's response was cut off (max_tokens)")
+        text = choice.message.content or ""
         try:
             data = json.loads(text)
         except json.JSONDecodeError as exc:
-            raise ProviderError("Claude returned invalid JSON") from exc
+            raise ProviderError("The model returned invalid JSON") from exc
         return data, resp.usage
 
     # ---- tasks ------------------------------------------------------------
     def summarize(self, text: str, meta: DocMeta) -> SummaryOut:
         data, usage = self._json_call(
             model=self.summary_model, doc_text=text, task=prompts.SUMMARY_TASK.format(meta=_meta_str(meta)),
-            schema=prompts.SCHEMA_SUMMARY, max_tokens=8000, effort="medium",
+            schema=prompts.SCHEMA_SUMMARY, schema_name="summary", max_tokens=8000,
         )
         return self._to_summary(data, usage)
 
@@ -88,7 +87,7 @@ class ClaudeProvider(LLMProvider):
         )
         data, usage = self._json_call(
             model=self.summary_model, doc_text=body, task=prompts.MERGE_TASK.format(meta=_meta_str(meta)),
-            schema=prompts.SCHEMA_SUMMARY, max_tokens=8000, effort="medium",
+            schema=prompts.SCHEMA_SUMMARY, schema_name="summary", max_tokens=8000,
         )
         out = self._to_summary(data, usage)
         out.input_tokens += sum(p.input_tokens for p in parts)
@@ -105,15 +104,14 @@ class ClaudeProvider(LLMProvider):
             guidance=[str(x).strip() for x in data.get("guidance", []) if str(x).strip()],
             sentiment_label=data.get("sentiment_label", "neutral"),
             sentiment_score=score,
-            input_tokens=usage.input_tokens + (getattr(usage, "cache_creation_input_tokens", 0) or 0)
-            + (getattr(usage, "cache_read_input_tokens", 0) or 0),
-            output_tokens=usage.output_tokens,
+            input_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+            output_tokens=getattr(usage, "completion_tokens", 0) or 0,
         )
 
     def extract_metrics(self, text: str, meta: DocMeta) -> list[MetricOut]:
         data, _ = self._json_call(
             model=self.summary_model, doc_text=text, task=prompts.METRICS_TASK.format(meta=_meta_str(meta)),
-            schema=prompts.SCHEMA_METRICS, max_tokens=6000, effort="low",
+            schema=prompts.SCHEMA_METRICS, schema_name="metrics", max_tokens=6000,
         )
         seen: set[str] = set()
         out: list[MetricOut] = []
@@ -136,7 +134,7 @@ class ClaudeProvider(LLMProvider):
         passages = "\n\n".join(f"[{i}] {t[:700]}" for i, t in enumerate(texts))
         data, _ = self._json_call(
             model=self.sentiment_model, doc_text=None, task=prompts.SENTIMENT_TASK.format(passages=passages),
-            schema=prompts.SCHEMA_SENTIMENT, max_tokens=4000, effort="low",
+            schema=prompts.SCHEMA_SENTIMENT, schema_name="sentiment", max_tokens=4000,
         )
         result: dict[int, tuple[str, float]] = {
             int(r["index"]): (r["label"], max(-1.0, min(1.0, float(r["score"])))) for r in data.get("results", [])
@@ -150,22 +148,28 @@ class ClaudeProvider(LLMProvider):
             for c in contexts
         )
         market = f"LIVE MARKET (real-time, supplied by the platform):\n{market_note}\n\n" if market_note else ""
-        messages = [{"role": r, "content": t} for r, t in history[-8:]]
+        messages = [{"role": "system", "content": prompts.CHAT_SYSTEM}]
+        messages.extend({"role": r, "content": t} for r, t in history[-8:])
         messages.append({"role": "user", "content": prompts.CHAT_USER.format(sources=sources, market=market, question=question)})
 
         def run(stream_obj: AnswerStream):
             try:
-                with self.client.messages.stream(
-                    model=self.chat_model, max_tokens=4000, system=prompts.CHAT_SYSTEM,
-                    output_config={"effort": "low"}, messages=messages,
-                ) as stream:
-                    yield from stream.text_stream
-                    final = stream.get_final_message()
-                stream_obj.usage = {"input_tokens": final.usage.input_tokens, "output_tokens": final.usage.output_tokens}
-                if final.stop_reason == "refusal":
-                    yield "\n\n_The model declined to answer this request._"
-            except anthropic.APIError as exc:
-                log.warning("Claude chat stream failed: %s", exc)
+                stream = self.client.chat.completions.create(
+                    model=self.chat_model, max_tokens=4000, messages=messages,
+                    stream=True, stream_options={"include_usage": True},
+                )
+                for chunk in stream:
+                    if chunk.usage is not None:
+                        stream_obj.usage = {"input_tokens": chunk.usage.prompt_tokens, "output_tokens": chunk.usage.completion_tokens}
+                    if not chunk.choices:
+                        continue
+                    choice = chunk.choices[0]
+                    if choice.delta and choice.delta.content:
+                        yield choice.delta.content
+                    if choice.finish_reason == "content_filter":
+                        yield "\n\n_The model declined to answer this request._"
+            except openai.APIError as exc:
+                log.warning("OpenAI chat stream failed: %s", exc)
                 raise ProviderError(str(exc)) from exc
 
         return AnswerStream(run)

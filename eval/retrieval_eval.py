@@ -2,7 +2,7 @@
 
     python eval/retrieval_eval.py --embedder local        # MiniLM (run `python -m app.embeddings.fetch` once)
     python eval/retrieval_eval.py --embedder hash         # no model; checks plumbing only (not semantic)
-    OPENAI_API_KEY=... python eval/retrieval_eval.py --embedder openai   # text-embedding-3-small (sends the PDF text to the provider!)
+    LLM_API_KEY=... python eval/retrieval_eval.py --embedder openai   # text-embedding-3-small (sends the PDF text to the provider!)
 
 Each question has a substring that the answering passage must contain. A question is a hit@k if any of the top-k passages contains it.
 Off-topic questions must produce no *relevant* passage (this is what lets the assistant decline).

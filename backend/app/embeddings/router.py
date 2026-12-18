@@ -34,12 +34,12 @@ def reset() -> None:
 def external_embedder() -> Embedder | None:
     global _external
     s = get_settings()
-    if s.embedding_provider not in ("auto", "openai") or not s.openai_api_key:
+    if s.embedding_provider not in ("auto", "openai") or not s.llm_api_key:
         return None
     with _lock:
         if _external is None:
             _external = OpenAICompatEmbedder(
-                s.openai_api_key, s.embedding_model, s.embedding_base_url, s.embedding_dimensions, s.embedding_timeout_seconds
+                s.llm_api_key, s.embedding_model, s.embedding_base_url, s.embedding_dimensions, s.embedding_timeout_seconds
             )
         return _external
 

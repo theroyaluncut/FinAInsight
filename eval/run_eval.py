@@ -1,8 +1,8 @@
 """Summary-accuracy evaluation against synthetic gold labels.
 
     python eval/run_eval.py --provider extractive            # offline baseline
-    python eval/run_eval.py --provider claude --limit 40     # needs ANTHROPIC_API_KEY (synthetic data only)
-    python eval/run_eval.py --provider claude --llm-judge    # LLM judge for key-fact recall
+    python eval/run_eval.py --provider openai --limit 40     # needs LLM_API_KEY (synthetic data only)
+    python eval/run_eval.py --provider openai --llm-judge    # LLM judge for key-fact recall
 
 Headline accuracy = mean of three scores over the gold set:
   metric accuracy   - gold metrics extracted with correct value (and period when both known)
@@ -258,7 +258,7 @@ def feedback_section(provider) -> dict | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--provider", choices=["extractive", "claude"], default="extractive")
+    ap.add_argument("--provider", choices=["extractive", "openai"], default="extractive")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--types", default="")
     ap.add_argument("--seed", type=int, default=1)
@@ -268,13 +268,13 @@ def main() -> int:
     ap.add_argument("--no-feedback", action="store_true")
     a = ap.parse_args()
 
-    if a.provider == "claude":
-        from app.llm.registry import _claude, claude_available
+    if a.provider == "openai":
+        from app.llm.registry import _openai, openai_available
 
-        if not claude_available():
-            print("ANTHROPIC_API_KEY is not set; cannot run the claude provider.", file=sys.stderr)
+        if not openai_available():
+            print("LLM_API_KEY is not set; cannot run the openai provider.", file=sys.stderr)
             return 2
-        provider = _claude()
+        provider = _openai()
     else:
         from app.llm.registry import offline_provider
 
@@ -282,7 +282,7 @@ def main() -> int:
 
     docs = load_manifest({t for t in a.types.split(",") if t} or None, a.limit, a.seed)
     print(f"Evaluating {len(docs)} synthetic documents with provider={provider.name} model={provider.summary_model} ...")
-    res = evaluate(provider, docs, a.llm_judge and a.provider == "claude")
+    res = evaluate(provider, docs, a.llm_judge and a.provider == "openai")
     res["provider"], res["model"], res["run_at"] = provider.name, provider.summary_model, datetime.now().isoformat(timespec="seconds")
     if not a.no_feedback:
         res["user_feedback"] = feedback_section(provider)

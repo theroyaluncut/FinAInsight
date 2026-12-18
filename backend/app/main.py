@@ -1,6 +1,15 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+try:
+    # Behind a TLS-inspecting corporate proxy, outbound HTTPS calls (OpenAI, embeddings, market data)
+    # fail certificate verification against the default certifi bundle; the OS trust store has the proxy's root CA.
+    import truststore
+
+    truststore.inject_into_ssl()
+except ImportError:
+    pass
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse

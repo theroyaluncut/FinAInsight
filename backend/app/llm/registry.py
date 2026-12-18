@@ -21,18 +21,16 @@ def offline_provider() -> ExtractiveProvider:
 
 
 @lru_cache
-def _claude() -> LLMProvider:
-    from app.llm.claude import ClaudeProvider
+def _openai() -> LLMProvider:
+    from app.llm.openai_provider import OpenAIProvider
 
     s = get_settings()
-    return ClaudeProvider(s.anthropic_api_key or None, s.summary_model, s.chat_model, s.sentiment_model, s.anthropic_base_url or None)
+    return OpenAIProvider(s.llm_api_key or None, s.summary_model, s.chat_model, s.sentiment_model, s.openai_chat_base_url or None)
 
 
-def claude_available() -> bool:
-    import os
-
+def openai_available() -> bool:
     s = get_settings()
-    return bool(s.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY"))
+    return bool(s.llm_api_key)
 
 
 def primary_provider() -> LLMProvider:
@@ -42,12 +40,12 @@ def primary_provider() -> LLMProvider:
     kind = s.llm_provider.lower()
     if kind == "extractive":
         return offline_provider()
-    if kind == "claude" or (kind == "auto" and claude_available()):
-        return _claude()
+    if kind == "openai" or (kind == "auto" and openai_available()):
+        return _openai()
     return offline_provider()
 
 
 def provider_by_name(name: str) -> LLMProvider:
-    if name == "claude":
-        return _claude()
+    if name == "openai":
+        return _openai()
     return offline_provider()

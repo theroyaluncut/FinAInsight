@@ -9,10 +9,9 @@ os.environ.update(
     SECRET_KEY="test-secret-key-that-is-long-enough-for-hs256-0123456789",
     LLM_PROVIDER="extractive",
     MARKET_PROVIDER="simulated",
-    ANTHROPIC_API_KEY="",
     ALLOW_EXTERNAL_CONFIDENTIAL="false",
     EMBEDDING_PROVIDER="hash",  # deterministic, no model download, no network
-    OPENAI_API_KEY="",
+    LLM_API_KEY="",
     CHROMA_PATH=Path(_tmp, "chroma").as_posix(),
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

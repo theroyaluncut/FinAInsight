@@ -2,7 +2,7 @@
 
 A small domain lexicon in the spirit of Loughran-McDonald, with negation and
 intensifier handling. Used for ingestion-time tagging and as the offline fallback;
-the Claude provider can refine tags with an LLM.
+the OpenAI provider can refine tags with an LLM.
 """
 import re
 

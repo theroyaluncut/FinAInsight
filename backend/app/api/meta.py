@@ -8,7 +8,7 @@ from app.db.models import CLASSIFICATIONS, DOC_TYPES, FEEDBACK_TAGS, Document, U
 from app.db.session import get_db
 from app.deps import effective_sectors
 from app.ingest.entities import SECTORS
-from app.llm.registry import claude_available, primary_provider
+from app.llm.registry import openai_available, primary_provider
 from app.market.service import get_market_service
 
 router = APIRouter(tags=["meta"])
@@ -44,7 +44,7 @@ def system_info(user: User = Depends(get_current_user)):
     svc = get_market_service()
     return {
         "llm_provider": p.name, "llm_external": p.is_external, "summary_model": p.summary_model, "chat_model": p.chat_model,
-        "claude_configured": claude_available(), "allow_external_confidential": s.allow_external_confidential,
+        "openai_configured": openai_available(), "allow_external_confidential": s.allow_external_confidential,
         "market_provider": svc.real.name if svc.real else "simulated",
         "search": _search_info(),
     }

@@ -3,7 +3,7 @@
     python -m app.seed [--no-corpus] [--summarize] [--use-llm] [--reset]
 
 Summaries are generated with the offline provider by default so seeding is fast and free;
-pass --use-llm to use the configured provider (e.g. Claude).
+pass --use-llm to use the configured provider (e.g. OpenAI).
 """
 import argparse
 import json

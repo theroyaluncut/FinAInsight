@@ -21,12 +21,11 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    llm_provider: str = "auto"  # auto | claude | extractive
-    anthropic_api_key: str = ""
-    anthropic_base_url: str = ""  # override the Anthropic Messages API endpoint, e.g. an internal gateway; empty = api.anthropic.com
-    summary_model: str = "claude-sonnet-5-5"
-    chat_model: str = "claude-sonnet-5-5"
-    sentiment_model: str = "claude-haiku-5-5"
+    llm_provider: str = "auto"  # auto | openai | extractive
+    openai_chat_base_url: str = ""  # override the OpenAI Chat Completions endpoint, e.g. an internal gateway; empty = api.openai.com/v1
+    summary_model: str = "gpt-4o"
+    chat_model: str = "gpt-4o"
+    sentiment_model: str = "gpt-4o-mini"
     allow_external_confidential: bool = False
 
     market_provider: str = "auto"  # auto | finnhub | yahoo | simulated
@@ -35,12 +34,15 @@ class Settings(BaseSettings):
     history_ttl_seconds: int = 900
 
     # Hybrid search: BM25 (SQLite chunks) + dense vectors (ChromaDB), fused with reciprocal-rank fusion.
-    # "auto" = OpenAI-compatible embeddings when OPENAI_API_KEY is set (for non-confidential documents), else a local ONNX model.
+    # "auto" = OpenAI-compatible embeddings when LLM_API_KEY is set (for non-confidential documents), else a local ONNX model.
     embedding_provider: str = "auto"  # auto | openai | local | hash
     embedding_model: str = "text-embedding-3-small"
     embedding_dimensions: int = 0  # 0 = model default (1536 for text-embedding-3-small); smaller values need a text-embedding-3 model
     embedding_base_url: str = "https://api.openai.com/v1"  # any OpenAI-compatible endpoint (e.g. Azure OpenAI, a gateway)
-    openai_api_key: str = ""
+    # Deliberately not named OPENAI_API_KEY: that name is commonly set as a system/user environment variable for
+    # unrelated tools, and (being an OS env var) it would silently outrank this value. Shared by the chat/summary/
+    # sentiment LLM provider above (OPENAI_CHAT_BASE_URL overrides its endpoint) and the embeddings provider below.
+    llm_api_key: str = ""
     embedding_timeout_seconds: float = 20.0
     local_embedding_dir: str = ""  # folder with model.onnx + tokenizer.json (default: Chroma's cache)
     chroma_path: str = str(ROOT / "backend" / "data" / "chroma")

@@ -31,7 +31,7 @@ function Shell() {
         <div className="sidebar-foot">
           {sys && (
             <div className="sys small">
-              <div><span className="muted">AI engine</span> <Badge tone={sys.llm_external ? 'info' : 'neutral'}>{sys.llm_external ? `Claude` : 'Offline'}</Badge></div>
+              <div><span className="muted">AI engine</span> <Badge tone={sys.llm_external ? 'info' : 'neutral'}>{sys.llm_external ? `OpenAI` : 'Offline'}</Badge></div>
               <div><span className="muted">Market data</span> <Badge>{sys.market_provider}</Badge></div>
             </div>
           )}

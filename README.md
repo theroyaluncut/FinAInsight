@@ -11,7 +11,7 @@ feedback feeds the evaluation set.
 
 ```bash
 python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt     # Linux/macOS: .venv/bin/python
-cp .env.example .env                                   # optional: set ANTHROPIC_API_KEY, FINNHUB_API_KEY
+cp .env.example .env                                   # optional: set LLM_API_KEY, FINNHUB_API_KEY
 python data/synthetic/generate.py                      # 311 synthetic documents + gold labels (deterministic)
 cd backend && ../.venv/Scripts/python -m app.seed --summarize     # users + corpus, summarised offline in seconds
 cd ../frontend && npm install && npm run build         # the API serves frontend/dist
@@ -55,13 +55,14 @@ React SPA (Vite, TS, Recharts) ── HTTPS + JWT ──> FastAPI ──> SQLAlc
                                                     ├─ retrieval: hybrid = own BM25 + ChromaDB vectors, fused; filters, company/recency boosts, relevance gate
                                                     ├─ chat: RAG with citations, streaming
                                                     ├─ market: Finnhub | Yahoo | simulated, behind one interface + TTL cache
-                                                    └─ llm: Claude | offline extractive, behind one interface + policy gate
+                                                    └─ llm: OpenAI | offline extractive, behind one interface + policy gate
 ```
 
-- **LLM layer** (`backend/app/llm/`): `LLMProvider` interface. `ClaudeProvider` uses the Anthropic SDK with structured outputs (JSON schema), prompt
-  caching on the document block, `claude-sonnet-5-5` for summaries and chat and `claude-haiku-5-5` for sentiment. A refusal or truncation
-  falls back to the offline engine rather than failing. `ExtractiveProvider` is a rule-based engine that needs no key; the whole app and test suite run on it.
-- **Choosing the engine:** `LLM_PROVIDER=auto` uses Claude when `ANTHROPIC_API_KEY` is set, otherwise the offline engine. The sidebar and every summary
+- **LLM layer** (`backend/app/llm/`): `LLMProvider` interface. `OpenAIProvider` uses the OpenAI SDK (any OpenAI Chat Completions-compatible
+  endpoint via `OPENAI_CHAT_BASE_URL`) with structured outputs (JSON schema, strict mode), `gpt-4o` for summaries and chat and `gpt-4o-mini`
+  for sentiment. A refusal or truncation falls back to the offline engine rather than failing. `ExtractiveProvider` is a rule-based engine
+  that needs no key; the whole app and test suite run on it.
+- **Choosing the engine:** `LLM_PROVIDER=auto` uses OpenAI when `LLM_API_KEY` is set, otherwise the offline engine. The sidebar and every summary
   show which engine produced it.
 - **Feedback loop:** feedback rows record the provider, model and prompt version. `GET /api/admin/feedback/export` emits gold cases,
   and `eval/run_eval.py` reports the real-user positive rate and re-checks analyst corrections.
@@ -76,7 +77,7 @@ Q&A is grouped into question-and-answer exchanges; passages are packed from whol
 Each chunk keeps its section, speakers, analyst and firm, and PDF page range, and carries a one-line context header ("HDFC Bank Q1 FY27 call, Q&A, question from X (Firm), answered by Y")
 used for both indexing and embedding. Documents that are not speaker-labelled use the paragraph chunker. PDFs have running headers and footers stripped.
 
-**Embeddings.** `text-embedding-3-small` (OpenAI-compatible; set `OPENAI_API_KEY`, and `EMBEDDING_BASE_URL` for Azure or a gateway) is used for `public` and `synthetic` documents.
+**Embeddings.** `text-embedding-3-small` (OpenAI-compatible; set `LLM_API_KEY`, and `EMBEDDING_BASE_URL` for Azure or a gateway) is used for `public` and `synthetic` documents.
 `confidential` documents (the upload default) stay on a **local** all-MiniLM-L6-v2 model (ONNX, no network) unless `ALLOW_EXTERNAL_CONFIDENTIAL=true`, so proprietary text is never sent out.
 MiniLM reads about 256 tokens, so long chunks are embedded as several overlapping child passages and a chunk scores as its best child. Each embedder has its own Chroma collection (cosine);
 Chroma stores vectors, ids and metadata only, and SQLite stays the source of truth for text. Without the model file the system falls back to a flagged, non-semantic hashing embedder.
@@ -125,7 +126,7 @@ The `text-embedding-3-small` path is implemented and unit-tested against a mocke
 ```bash
 cd backend && ../.venv/Scripts/python -m pytest -q          # 110 tests: RBAC matrix, ingest, transcript chunking, hybrid search, embeddings, policy gate, chat, feedback, market
 cd frontend && npm run lint && npm test && npm run build   # ESLint, Vitest (12 tests), type-check + production build
-python eval/run_eval.py --provider extractive               # accuracy vs gold labels; add --provider claude --llm-judge with an API key
+python eval/run_eval.py --provider extractive               # accuracy vs gold labels; add --provider openai --llm-judge with an API key
 python usertest/analyze.py --demo                           # user-study analysis (see usertest/PROTOCOL.md)
 locust -f loadtest/locustfile.py --host http://127.0.0.1:8000 --headless -u 50 -r 10 -t 60s
 ```
@@ -134,8 +135,8 @@ locust -f loadtest/locustfile.py --host http://127.0.0.1:8000 --headless -u 50 -
 
 | Target from the brief | Status |
 |---|---|
-| Summary accuracy >= 85% | **Harness built and passing on the offline engine: 96.8%** (metric accuracy 100%, key-fact recall 90.4%, faithfulness 100%) on 311 synthetic documents. **Caution:** the synthetic generator and the offline extractor were developed together, so this overstates real-world accuracy. It proves the pipeline, not production accuracy. The **Claude engine has not been run** (no API key was available while building). Run `eval/run_eval.py --provider claude --llm-judge` and have analysts spot-check before quoting any figure. |
-| Sentiment | 72.3% label agreement overall for the lexicon baseline (news 89%, transcripts 55%, notes 65%). Weak on transcripts; the Claude (Haiku) tagger is the intended production path. |
+| Summary accuracy >= 85% | **Harness built and passing on the offline engine: 96.8%** (metric accuracy 100%, key-fact recall 90.4%, faithfulness 100%) on 311 synthetic documents. **Caution:** the synthetic generator and the offline extractor were developed together, so this overstates real-world accuracy. It proves the pipeline, not production accuracy. The **OpenAI engine has not been run** (no API key was available while building). Run `eval/run_eval.py --provider openai --llm-judge` and have analysts spot-check before quoting any figure. |
+| Sentiment | 72.3% label agreement overall for the lexicon baseline (news 89%, transcripts 55%, notes 65%). Weak on transcripts; the OpenAI (`gpt-4o-mini`) tagger is the intended production path. |
 | >= 40% reduction in report-prep time | **Not measured.** It needs real participants. `usertest/` has the protocol, matched tasks, survey, a counterbalancing helper and an analysis script (paired reduction with bootstrap CI, blind-scored quality guard, SUS, in-product feedback). `--demo` output is fake data for illustration only. |
 | Performance under load | Measured, below. |
 
@@ -143,7 +144,7 @@ locust -f loadtest/locustfile.py --host http://127.0.0.1:8000 --headless -u 50 -
 
 Locust, 50 concurrent virtual analysts (library, document view, sentiment, chat, upload+summary), 60 s, one local uvicorn worker, SQLite, offline engine:
 ~40 req/s, **0 failures**. p95: library 110 ms, sentiment overview 62 ms, document summary 16 ms, chat first byte 62 ms, upload-to-summary-ready 370 ms. (Login is ~280 ms because of bcrypt cost 12, by design.)
-These are local numbers on the offline engine. With Claude, summary and chat latency is dominated by the model call and must be re-measured.
+These are local numbers on the offline engine. With OpenAI, summary and chat latency is dominated by the model call and must be re-measured.
 
 ## Known limitations
 
