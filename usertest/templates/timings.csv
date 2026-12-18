@@ -1,0 +1,3 @@
+participant,condition,task_set,seconds,completed,quality_pct,order
+P01,manual,A,0,1,0,1
+P01,tool,B,0,1,0,2
